@@ -64,10 +64,7 @@ const panels = periods.map(period => {
   older.onclick = () => movePanel(panel, -1);
   newer.onclick = () => movePanel(panel, 1);
   latest.onclick = () => { panel.before = Infinity; renderCharts(); };
-  canvas.addEventListener('click', event => {
-    const x = event.clientX - canvas.getBoundingClientRect().left - 4;
-    if (x >= 0 && x < panel.plotWidth) selectBar(panel, panel.visible[Math.floor(x / panel.plotWidth * panel.visible.length)]);
-  });
+  addChartDrag(panel);
   canvas.addEventListener('keydown', event => {
     if (event.key === 'Enter') {
       event.preventDefault();
@@ -77,6 +74,49 @@ const panels = periods.map(period => {
   new ResizeObserver(() => draw(panel)).observe(canvas);
   return panel;
 });
+
+function addChartDrag(panel) {
+  const {canvas} = panel;
+  let gesture = null;
+  canvas.addEventListener('pointerdown', event => {
+    if (gesture || !event.isPrimary || event.button !== 0 || !panel.visible.length) return;
+    const offset = event.clientX - canvas.getBoundingClientRect().left - 4;
+    if (offset < 0 || offset >= panel.plotWidth) return;
+    const bars = chartHistory(panel);
+    const {end, last} = pageState(bars, panel.before, panel.size);
+    const pixelsPerBar = panel.plotWidth / panel.visible.length;
+    gesture = {id: event.pointerId, x: event.clientX, y: event.clientY, end, last, bars, pixelsPerBar,
+      bar: panel.visible[Math.floor(offset / pixelsPerBar)], dragged: false};
+    canvas.setPointerCapture(event.pointerId);
+  });
+  canvas.addEventListener('pointermove', event => {
+    if (gesture?.id !== event.pointerId) return;
+    const delta = event.clientX - gesture.x;
+    if (!gesture.dragged) {
+      const vertical = Math.abs(event.clientY - gesture.y);
+      if (vertical >= 8 && vertical > Math.abs(delta)) { gesture = null; return; }
+      if (Math.abs(delta) < 8) return;
+      gesture.dragged = true;
+    }
+    const end = Math.max(0, Math.min(gesture.last, gesture.end - Math.round(delta / gesture.pixelsPerBar)));
+    const before = end === gesture.last ? Infinity : gesture.bars[end].time;
+    if (before !== panel.before) {
+      panel.before = before;
+      renderCharts();
+    }
+  });
+  canvas.addEventListener('pointerup', event => {
+    if (gesture?.id !== event.pointerId) return;
+    const {dragged, bar} = gesture;
+    gesture = null;
+    if (!dragged) selectBar(panel, bar);
+  });
+  for (const type of ['pointercancel', 'lostpointercapture']) {
+    canvas.addEventListener(type, event => {
+      if (gesture?.id === event.pointerId) gesture = null;
+    });
+  }
+}
 
 function zoomPanel(panel, direction) {
   const index = zoomSizes.indexOf(panel.size) + direction;
