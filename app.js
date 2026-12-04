@@ -9,7 +9,7 @@ const stamp = seconds => date.format(seconds * 1000);
 const price = n => n.toLocaleString('en-US', {maximumFractionDigits: 8});
 let entries = [];
 let selectedTime = null;
-let before = Infinity;
+let groupBefore = Infinity;
 let pending = null;
 let request = null;
 let activePair = '';
@@ -21,12 +21,27 @@ const panels = periods.map(period => {
   wrapper.className = 'panel';
   const title = document.createElement('h2');
   title.textContent = period.label;
+  const navigation = document.createElement('div');
+  navigation.className = 'chart-navigation';
+  navigation.setAttribute('role', 'group');
+  navigation.setAttribute('aria-label', `${period.label}行情翻页`);
+  const [older, newer, latest] = ['更早', '更新', '回到最新'].map(label => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = label;
+    button.setAttribute('aria-label', `${period.label} ${label}`);
+    navigation.append(button);
+    return button;
+  });
   const canvas = document.createElement('canvas');
   canvas.tabIndex = 0;
   canvas.setAttribute('aria-label', `${period.label} K 线，成交量和 MACD。按 Enter 标记末根 K 线`);
-  wrapper.append(title, canvas);
+  wrapper.append(title, navigation, canvas);
   $('charts').append(wrapper);
-  const panel = {...period, canvas, bars: [], visible: [], plotWidth: 0};
+  const panel = {...period, canvas, older, newer, latest, before: Infinity, bars: [], visible: [], plotWidth: 0};
+  older.onclick = () => movePanel(panel, -1);
+  newer.onclick = () => movePanel(panel, 1);
+  latest.onclick = () => { panel.before = Infinity; renderCharts(); };
   canvas.addEventListener('click', event => {
     const x = event.clientX - canvas.getBoundingClientRect().left - 4;
     if (x >= 0 && x < panel.plotWidth) selectBar(panel, panel.visible[Math.floor(x / panel.plotWidth * panel.visible.length)]);
@@ -40,6 +55,32 @@ const panels = periods.map(period => {
   new ResizeObserver(() => draw(panel)).observe(canvas);
   return panel;
 });
+
+function pageState(bars, before) {
+  const size = Number($('range').value);
+  const first = Math.min(size, bars.length) - 1;
+  const last = bars.length - 1;
+  const next = bars.findIndex(bar => bar.time > before);
+  const end = next === -1 ? last : next - 1;
+  return {first, last, end, size, step: Math.max(1, Math.floor(size / 2))};
+}
+
+function pageTarget(bars, before, direction) {
+  const {first, last, end, step} = pageState(bars, before);
+  const target = Math.max(first, Math.min(last, end + direction * step));
+  return target === last ? Infinity : bars[target].time;
+}
+
+function movePanel(panel, direction) {
+  panel.before = pageTarget(panel.bars, panel.before, direction);
+  renderCharts();
+}
+
+function moveGroup(direction) {
+  groupBefore = pageTarget(panels.at(-1).bars, groupBefore, direction);
+  panels.forEach(panel => { panel.before = groupBefore; });
+  renderCharts();
+}
 
 function indicators(rows) {
   let fast = Number(rows[0][4]);
@@ -61,8 +102,8 @@ async function load() {
   request = current;
   const pair = $('pair').value;
   if (pair !== activePair) {
-    panels.forEach(panel => { panel.bars = []; });
-    before = Infinity;
+    panels.forEach(panel => { panel.bars = []; panel.before = Infinity; });
+    groupBefore = Infinity;
     selectedTime = null;
     render();
   }
@@ -96,7 +137,8 @@ function draw(panel) {
   canvas.height = Math.round(height * scale);
   const ctx = canvas.getContext('2d');
   ctx.scale(scale, scale);
-  const bars = panel.bars.filter(bar => bar.time <= before).slice(-Number($('range').value));
+  const {end, size} = pageState(panel.bars, panel.before);
+  const bars = panel.bars.slice(Math.max(0, end + 1 - size), end + 1);
   panel.visible = bars;
   if (!bars.length || width < 70) return;
   const w = width - 51;
@@ -189,11 +231,22 @@ function edit(entry, bar) {
   $('editor').showModal();
 }
 
+function renderCharts() {
+  for (const panel of panels) {
+    const {first, last, end} = pageState(panel.bars, panel.before);
+    panel.older.disabled = end <= first;
+    panel.newer.disabled = end >= last;
+    panel.latest.disabled = end >= last;
+    draw(panel);
+  }
+  const {first, last, end} = pageState(panels.at(-1).bars, groupBefore);
+  $('older').disabled = end <= first;
+  $('newer').disabled = end >= last;
+  $('latest').disabled = panels.every(panel => panel.before === Infinity);
+}
+
 function render() {
-  panels.forEach(draw);
-  $('latest').disabled = before === Infinity;
-  const anchor = panels.at(-1).bars.filter(b => b.time <= before);
-  $('older').disabled = anchor.length <= Number($('range').value);
+  renderCharts();
   const shown = entries.filter(entry => entry.pair === $('pair').value).sort((a, b) => b.time - a.time);
   $('notes').replaceChildren();
   if (!shown.length) $('notes').textContent = '该品种暂无标记。';
@@ -233,13 +286,13 @@ $('cancel').onclick = () => $('editor').close();
 $('pair').onchange = load;
 $('range').onchange = render;
 $('refresh').onclick = load;
-$('latest').onclick = () => { before = Infinity; render(); };
-$('older').onclick = () => {
-  const bars = panels.at(-1).bars.filter(bar => bar.time <= before);
-  const size = Number($('range').value);
-  before = bars[Math.max(size - 1, bars.length - 1 - Math.floor(size / 2))].time;
-  render();
+$('latest').onclick = () => {
+  groupBefore = Infinity;
+  panels.forEach(panel => { panel.before = Infinity; });
+  renderCharts();
 };
+$('older').onclick = () => moveGroup(-1);
+$('newer').onclick = () => moveGroup(1);
 $('backup').onclick = () => {
   const url = URL.createObjectURL(new Blob([JSON.stringify({version: 1, entries}, null, 2)], {type: 'application/json'}));
   const link = document.createElement('a');
