@@ -56,6 +56,12 @@ const panels = periods.map(period => {
   return panel;
 });
 
+function chartHistory(panel) {
+  if (!$('shared-history').checked || panels.some(item => !item.bars.length)) return panel.bars;
+  const start = Math.max(...panels.map(item => item.bars[0].time));
+  return panel.bars.filter(bar => bar.time + panel.minutes * 60 > start);
+}
+
 function pageState(bars, before) {
   const size = Number($('range').value);
   const first = Math.min(size, bars.length) - 1;
@@ -72,12 +78,12 @@ function pageTarget(bars, before, direction) {
 }
 
 function movePanel(panel, direction) {
-  panel.before = pageTarget(panel.bars, panel.before, direction);
+  panel.before = pageTarget(chartHistory(panel), panel.before, direction);
   renderCharts();
 }
 
 function moveGroup(direction) {
-  groupBefore = pageTarget(panels.at(-1).bars, groupBefore, direction);
+  groupBefore = pageTarget(chartHistory(panels.at(-1)), groupBefore, direction);
   panels.forEach(panel => { panel.before = groupBefore; });
   renderCharts();
 }
@@ -141,8 +147,9 @@ function draw(panel) {
   canvas.height = Math.round(height * scale);
   const ctx = canvas.getContext('2d');
   ctx.scale(scale, scale);
-  const {end, size} = pageState(panel.bars, panel.before);
-  const bars = panel.bars.slice(Math.max(0, end + 1 - size), end + 1);
+  const history = chartHistory(panel);
+  const {end, size} = pageState(history, panel.before);
+  const bars = history.slice(Math.max(0, end + 1 - size), end + 1);
   panel.visible = bars;
   if (!bars.length || width < 70) return;
   const w = width - 51;
@@ -159,7 +166,7 @@ function draw(panel) {
   const volumeMax = Math.max(1, ...bars.map(b => b.volume));
   const macdMax = Math.max(Number.EPSILON, ...bars.flatMap(b => [Math.abs(b.hist), Math.abs(b.dif), Math.abs(b.dea)]));
   const macdY = value => zero - value / macdMax * height * .085;
-  const selectedTime = selection?.time;
+  const selectedTime = selection?.targets.get(panel.minutes);
   const line = (x1, y1, x2, y2, color) => {
     ctx.strokeStyle = color;
     ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
@@ -220,13 +227,21 @@ function save(next) {
 function selectBar(panel, bar) {
   if (!bar) return;
   const unavailable = [];
+  const targets = new Map([[panel.minutes, bar.time]]);
+  const shifted = [];
   for (const target of panels) {
     if (target === panel) continue;
-    const match = target.bars.find(item => item.time <= bar.time && bar.time < item.time + target.minutes * 60);
-    if (match) target.before = match.time;
-    else unavailable.push(target.label);
+    const history = chartHistory(target);
+    const match = history.find(item => item.time + target.minutes * 60 > bar.time && item.time < bar.time + panel.minutes * 60);
+    if (match) {
+      target.before = match.time;
+      targets.set(target.minutes, match.time);
+      if (match.time > bar.time) shifted.push(`${target.label} ${stamp(match.time)}`);
+    } else {
+      unavailable.push(history.length ? `${target.label}（最早 ${stamp(history[0].time)}）` : target.label);
+    }
   }
-  selection = {minutes: panel.minutes, time: bar.time, unavailable};
+  selection = {minutes: panel.minutes, time: bar.time, unavailable, targets, shifted};
   renderCharts();
 }
 
@@ -252,21 +267,22 @@ function edit(entry, bar) {
 
 function renderCharts() {
   for (const panel of panels) {
-    const {first, last, end} = pageState(panel.bars, panel.before);
+    const {first, last, end} = pageState(chartHistory(panel), panel.before);
     panel.older.disabled = end <= first;
     panel.newer.disabled = end >= last;
     panel.latest.disabled = end >= last;
     draw(panel);
   }
-  const {first, last, end} = pageState(panels.at(-1).bars, groupBefore);
+  const {first, last, end} = pageState(chartHistory(panels.at(-1)), groupBefore);
   $('older').disabled = end <= first;
   $('newer').disabled = end >= last;
   $('latest').disabled = panels.every(panel => panel.before === Infinity);
   for (const id of ['mark-buy', 'mark-sell', 'mark-other']) $(id).disabled = !selection;
   const period = periods.find(item => item.minutes === selection?.minutes);
   const missing = selection?.unavailable.join('、');
+  const shifted = selection?.shifted.join('、');
   $('selection').textContent = selection
-    ? `已选 ${period.label} K 线 · ${stamp(selection.time)}（北京时间）${missing ? ` · ${missing}暂无该时刻的行情` : ''}`
+    ? `已选 ${period.label} K 线 · ${stamp(selection.time)}（北京时间）${shifted ? ` · ${shifted}为该时段首根可用 K 线` : ''}${missing ? ` · 所选时段缺少 ${missing} 行情` : ''}`
     : '点选任一周期的 K 线，其他三个周期会同步定位。';
 }
 
@@ -313,6 +329,10 @@ $('mark-sell').onclick = () => markSelection('卖出');
 $('mark-other').onclick = () => markSelection('观望');
 $('pair').onchange = load;
 $('range').onchange = render;
+$('shared-history').onchange = () => {
+  selection = null;
+  $('latest').onclick();
+};
 $('refresh').onclick = load;
 $('latest').onclick = () => {
   groupBefore = Infinity;
