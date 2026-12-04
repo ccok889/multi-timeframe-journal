@@ -219,13 +219,14 @@ function save(next) {
 
 function selectBar(panel, bar) {
   if (!bar) return;
-  selection = {minutes: panel.minutes, time: bar.time};
-  if (panel.minutes === 15) {
-    for (const target of panels.filter(item => item.minutes === 60 || item.minutes === 240)) {
-      const match = target.bars.find(item => item.time <= bar.time && bar.time < item.time + target.minutes * 60);
-      if (match) target.before = match.time;
-    }
+  const unavailable = [];
+  for (const target of panels) {
+    if (target === panel) continue;
+    const match = target.bars.find(item => item.time <= bar.time && bar.time < item.time + target.minutes * 60);
+    if (match) target.before = match.time;
+    else unavailable.push(target.label);
   }
+  selection = {minutes: panel.minutes, time: bar.time, unavailable};
   renderCharts();
 }
 
@@ -263,9 +264,10 @@ function renderCharts() {
   $('latest').disabled = panels.every(panel => panel.before === Infinity);
   for (const id of ['mark-buy', 'mark-sell', 'mark-other']) $(id).disabled = !selection;
   const period = periods.find(item => item.minutes === selection?.minutes);
+  const missing = selection?.unavailable.join('、');
   $('selection').textContent = selection
-    ? `已选 ${period.label} K 线 · ${stamp(selection.time)}（北京时间）`
-    : '点选一根 K 线。点 15 分钟图会同步定位 1 小时和 4 小时图。';
+    ? `已选 ${period.label} K 线 · ${stamp(selection.time)}（北京时间）${missing ? ` · ${missing}暂无该时刻的行情` : ''}`
+    : '点选任一周期的 K 线，其他三个周期会同步定位。';
 }
 
 function render() {
