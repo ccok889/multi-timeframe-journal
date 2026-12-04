@@ -5,14 +5,16 @@
 <meta name="theme-color" content="#10171e">
 <title>共振交易日志</title>
 <link rel="stylesheet" href="style.css?v=3">
-<script defer src="app.js?v=5"></script>
+<script defer src="app.js?v=6"></script>
 <header><small>交易复盘 / KRAKEN 现货</small><h1>共振交易日志</h1></header>
 <main>
   <section class="toolbar" aria-label="行情设置">
     <label>品种 <select id="pair"><option value="XBTUSD">BTC/USD</option><option>ETHUSD</option><option>SOLUSD</option></select></label>
     <label>显示 <select id="range"><option>48</option><option selected>72</option><option>120</option><option>240</option></select> 根</label>
     <label><input type="checkbox" id="shared-history"> 只看四图共同历史</label>
-    <button id="older">四图更早</button><button id="newer">四图更新</button><button id="latest">四图回到最新</button><button id="refresh">刷新行情</button>
+    <button id="older">四图更早</button><button id="newer">四图更新</button><button id="latest">四图回到最新</button><button id="refresh">实时行情</button>
+    <label>历史日期 <input type="date" id="history-date" min="2026-01-01" max="2026-09-30" value="2026-09-30" required></label>
+    <button id="load-history">定位历史日期</button>
     <p id="status" role="status"></p>
   </section>
   <div id="charts" class="grid"></div>

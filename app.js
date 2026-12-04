@@ -13,6 +13,7 @@ let groupBefore = Infinity;
 let pending = null;
 let request = null;
 let activePair = '';
+let archiveMode = false;
 try { entries = JSON.parse(localStorage.getItem(key) || '[]').filter(valid); }
 catch { $('storage').textContent = '无法读取本机标记。'; }
 
@@ -88,7 +89,7 @@ function moveGroup(direction) {
   renderCharts();
 }
 
-function indicators(rows) {
+function indicators(rows, live = false) {
   let fast = Number(rows[0][4]);
   let slow = fast;
   let dea = 0;
@@ -98,7 +99,7 @@ function indicators(rows) {
     slow += (close - slow) * 2 / 27;
     const dif = fast - slow;
     dea += (dif - dea) * 2 / 10;
-    return {time, open: Number(open), high: Number(high), low: Number(low), close, volume: Number(volume), dif, dea, hist: 2 * (dif - dea), live: index === rows.length - 1};
+    return {time, open: Number(open), high: Number(high), low: Number(low), close, volume: Number(volume), dif, dea, hist: 2 * (dif - dea), live: live && index === rows.length - 1};
   });
 }
 
@@ -107,7 +108,7 @@ async function load() {
   const current = new AbortController();
   request = current;
   const pair = $('pair').value;
-  if (pair !== activePair) {
+  if (pair !== activePair || archiveMode) {
     panels.forEach(panel => { panel.bars = []; panel.before = Infinity; });
     groupBefore = Infinity;
     selection = null;
@@ -123,11 +124,12 @@ async function load() {
       if (data.error?.length) throw Error(data.error.join(', '));
       const rows = Object.entries(data.result).find(([name]) => name !== 'last')?.[1];
       if (!rows?.length) throw Error('没有返回 K 线');
-      return indicators(rows);
+      return indicators(rows, true);
     }));
     if (request !== current) return;
     panels.forEach((panel, index) => { panel.bars = results[index]; });
     activePair = pair;
+    archiveMode = false;
     if (selection) {
       const panel = panels.find(panel => panel.minutes === selection.minutes);
       selection = panel.bars.some(bar => bar.time === selection.time) ? selection : null;
@@ -136,6 +138,53 @@ async function load() {
     render();
   } catch (error) {
     if (request === current) $('status').textContent = `行情读取失败${error.name === 'AbortError' ? '（请求超时）' : `（${error.message}）`}。可点刷新重试。`;
+  } finally { clearTimeout(timeout); }
+}
+
+async function loadArchive() {
+  const input = $('history-date');
+  if (!input.reportValidity()) return;
+  const day = input.value;
+  const pair = $('pair').value;
+  const month = Number(day.slice(5, 7));
+  const months = [];
+  for (let index = Math.max(1, month - 3); index <= Math.min(9, month + 1); index++) {
+    months.push(`2026-${String(index).padStart(2, '0')}`);
+  }
+  request?.abort();
+  const current = new AbortController();
+  request = current;
+  if (pair !== activePair) {
+    panels.forEach(panel => { panel.bars = []; panel.before = Infinity; });
+    groupBefore = Infinity;
+    selection = null;
+    render();
+  }
+  $('status').textContent = `正在加载 ${day} 附近的 Kraken 历史行情…`;
+  const timeout = setTimeout(() => current.abort(), 15000);
+  try {
+    const archives = await Promise.all(months.map(async label => {
+      const response = await fetch(`history/${pair}/${label}.json`, {signal: current.signal});
+      if (!response.ok) throw Error(`HTTP ${response.status}`);
+      return response.json();
+    }));
+    if (request !== current) return;
+    const start = Date.parse(`${day}T00:00:00+08:00`) / 1000;
+    const end = start + 86399;
+    const results = panels.map(panel => {
+      const rows = archives.flatMap(archive => archive[panel.minutes]);
+      if (!rows.some(row => row[0] >= start && row[0] <= end)) throw Error(`${panel.label}缺少该日行情`);
+      return indicators(rows.map(([time, open, high, low, close, volume]) => [time, open, high, low, close, null, volume]));
+    });
+    panels.forEach((panel, index) => { panel.bars = results[index]; panel.before = end; });
+    groupBefore = end;
+    selection = null;
+    activePair = pair;
+    archiveMode = true;
+    $('status').textContent = `Kraken 历史档案 · 已定位 ${day}（北京时间） · MACD 12/26/9`;
+    render();
+  } catch (error) {
+    if (request === current) $('status').textContent = `历史行情读取失败${error.name === 'AbortError' ? '（请求超时）' : `（${error.message}）`}。`;
   } finally { clearTimeout(timeout); }
 }
 
@@ -327,13 +376,14 @@ $('cancel').onclick = () => $('editor').close();
 $('mark-buy').onclick = () => markSelection('买入');
 $('mark-sell').onclick = () => markSelection('卖出');
 $('mark-other').onclick = () => markSelection('观望');
-$('pair').onchange = load;
+$('pair').onchange = () => archiveMode ? loadArchive() : load();
 $('range').onchange = render;
 $('shared-history').onchange = () => {
   selection = null;
   $('latest').onclick();
 };
 $('refresh').onclick = load;
+$('load-history').onclick = loadArchive;
 $('latest').onclick = () => {
   groupBefore = Infinity;
   panels.forEach(panel => { panel.before = Infinity; });
