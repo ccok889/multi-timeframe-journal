@@ -4,3 +4,8 @@
 .chart-navigation button{padding-inline:6px;font-size:12px;white-space:nowrap}
 .marker-controls{margin-top:10px;padding:10px;background:#151f28;border:1px solid var(--line);border-radius:12px}
 .marker-controls p{margin:0}
+.zoom-count{align-self:center;color:var(--muted);font-size:12px}
+.chart-expanded{overflow:hidden}
+.has-expanded-chart .panel:not(.expanded-chart){visibility:hidden}
+.panel.expanded-chart{position:fixed;inset:0;z-index:10;display:flex;flex-direction:column;border-radius:0;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+.panel.expanded-chart canvas{flex:1;height:0;min-height:0}

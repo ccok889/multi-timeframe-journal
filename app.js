@@ -3,6 +3,7 @@ const $ = id => document.getElementById(id);
 const periods = [{minutes: 1440, label: '1 日'}, {minutes: 240, label: '4 小时'}, {minutes: 60, label: '1 小时'}, {minutes: 15, label: '15 分钟'}];
 const pairs = ['XBTUSD', 'ETHUSD', 'SOLUSD'];
 const kinds = ['买入', '卖出', '止损', '止盈', '观望'];
+const zoomSizes = [16, 24, 36, 48, 72, 120, 240];
 const key = 'resonance-journal-v1';
 const date = new Intl.DateTimeFormat('zh-CN', {timeZone: 'Asia/Shanghai', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'});
 const stamp = seconds => date.format(seconds * 1000);
@@ -14,6 +15,7 @@ let pending = null;
 let request = null;
 let activePair = '';
 let archiveMode = false;
+let expandedPanel = null;
 try { entries = JSON.parse(localStorage.getItem(key) || '[]').filter(valid); }
 catch { $('storage').textContent = '无法读取本机标记。'; }
 
@@ -34,12 +36,31 @@ const panels = periods.map(period => {
     navigation.append(button);
     return button;
   });
+  const zoom = document.createElement('div');
+  zoom.className = 'chart-navigation';
+  const [zoomIn, zoomOut, expand] = ['放大', '缩小', '全屏'].map(label => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = label;
+    zoom.append(button);
+    return button;
+  });
+  const zoomLabel = document.createElement('span');
+  zoomLabel.className = 'zoom-count';
+  zoom.append(zoomLabel);
   const canvas = document.createElement('canvas');
   canvas.tabIndex = 0;
   canvas.setAttribute('aria-label', `${period.label} K 线，成交量和 MACD。按 Enter 选中可见末根 K 线`);
-  wrapper.append(title, navigation, canvas);
+  wrapper.append(title, navigation, zoom, canvas);
   $('charts').append(wrapper);
-  const panel = {...period, canvas, older, newer, latest, before: Infinity, bars: [], visible: [], plotWidth: 0};
+  const panel = {...period, wrapper, canvas, older, newer, latest, zoomIn, zoomOut, expand, zoomLabel, size: Number($('range').value), before: Infinity, bars: [], visible: [], plotWidth: 0};
+  zoomIn.onclick = () => zoomPanel(panel, -1);
+  zoomOut.onclick = () => zoomPanel(panel, 1);
+  expand.onclick = () => setExpanded(expandedPanel === panel ? null : panel);
+  for (const [button, label] of [[zoomIn, '放大'], [zoomOut, '缩小'], [expand, '全屏']]) {
+    button.setAttribute('aria-label', `${period.label} ${label}`);
+  }
+  expand.setAttribute('aria-pressed', 'false');
   older.onclick = () => movePanel(panel, -1);
   newer.onclick = () => movePanel(panel, 1);
   latest.onclick = () => { panel.before = Infinity; renderCharts(); };
@@ -57,14 +78,42 @@ const panels = periods.map(period => {
   return panel;
 });
 
+function zoomPanel(panel, direction) {
+  const index = zoomSizes.indexOf(panel.size) + direction;
+  if (zoomSizes[index] === undefined) return;
+  panel.size = zoomSizes[index];
+  renderCharts();
+}
+
+function setExpanded(panel) {
+  const previous = expandedPanel;
+  if (previous) {
+    previous.wrapper.classList.remove('expanded-chart');
+    previous.expand.textContent = '全屏';
+    previous.expand.setAttribute('aria-label', `${previous.label} 全屏`);
+    previous.expand.setAttribute('aria-pressed', 'false');
+  }
+  expandedPanel = panel;
+  document.body.classList.toggle('chart-expanded', Boolean(panel));
+  $('charts').classList.toggle('has-expanded-chart', Boolean(panel));
+  $('charts').previousElementSibling.inert = Boolean(panel);
+  for (let sibling = $('charts').nextElementSibling; sibling; sibling = sibling.nextElementSibling) sibling.inert = Boolean(panel);
+  if (panel) {
+    panel.wrapper.classList.add('expanded-chart');
+    panel.expand.textContent = '退出全屏';
+    panel.expand.setAttribute('aria-label', `${panel.label} 退出全屏`);
+    panel.expand.setAttribute('aria-pressed', 'true');
+  }
+  (panel || previous)?.expand.focus({preventScroll: true});
+}
+
 function chartHistory(panel) {
   if (!$('shared-history').checked || panels.some(item => !item.bars.length)) return panel.bars;
   const start = Math.max(...panels.map(item => item.bars[0].time));
   return panel.bars.filter(bar => bar.time + panel.minutes * 60 > start);
 }
 
-function pageState(bars, before) {
-  const size = Number($('range').value);
+function pageState(bars, before, size = Number($('range').value)) {
   const first = Math.min(size, bars.length) - 1;
   const last = bars.length - 1;
   const next = bars.findIndex(bar => bar.time > before);
@@ -72,14 +121,14 @@ function pageState(bars, before) {
   return {first, last, end, size, step: Math.max(1, Math.floor(size / 2))};
 }
 
-function pageTarget(bars, before, direction) {
-  const {first, last, end, step} = pageState(bars, before);
+function pageTarget(bars, before, direction, size) {
+  const {first, last, end, step} = pageState(bars, before, size);
   const target = Math.max(first, Math.min(last, end + direction * step));
   return target === last ? Infinity : bars[target].time;
 }
 
 function movePanel(panel, direction) {
-  panel.before = pageTarget(chartHistory(panel), panel.before, direction);
+  panel.before = pageTarget(chartHistory(panel), panel.before, direction, panel.size);
   renderCharts();
 }
 
@@ -197,7 +246,7 @@ function draw(panel) {
   const ctx = canvas.getContext('2d');
   ctx.scale(scale, scale);
   const history = chartHistory(panel);
-  const {end, size} = pageState(history, panel.before);
+  const {end, size} = pageState(history, panel.before, panel.size);
   const bars = history.slice(Math.max(0, end + 1 - size), end + 1);
   panel.visible = bars;
   if (!bars.length || width < 70) return;
@@ -316,7 +365,10 @@ function edit(entry, bar) {
 
 function renderCharts() {
   for (const panel of panels) {
-    const {first, last, end} = pageState(chartHistory(panel), panel.before);
+    const {first, last, end} = pageState(chartHistory(panel), panel.before, panel.size);
+    panel.zoomIn.disabled = panel.size === zoomSizes[0];
+    panel.zoomOut.disabled = panel.size === zoomSizes.at(-1);
+    panel.zoomLabel.textContent = `显示 ${panel.size} 根`;
     panel.older.disabled = end <= first;
     panel.newer.disabled = end >= last;
     panel.latest.disabled = end >= last;
@@ -377,7 +429,13 @@ $('mark-buy').onclick = () => markSelection('买入');
 $('mark-sell').onclick = () => markSelection('卖出');
 $('mark-other').onclick = () => markSelection('观望');
 $('pair').onchange = () => archiveMode ? loadArchive() : load();
-$('range').onchange = render;
+$('range').onchange = () => {
+  panels.forEach(panel => { panel.size = Number($('range').value); });
+  renderCharts();
+};
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && expandedPanel) setExpanded(null);
+});
 $('shared-history').onchange = () => {
   selection = null;
   $('latest').onclick();
