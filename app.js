@@ -8,7 +8,7 @@ const date = new Intl.DateTimeFormat('zh-CN', {timeZone: 'Asia/Shanghai', month:
 const stamp = seconds => date.format(seconds * 1000);
 const price = n => n.toLocaleString('en-US', {maximumFractionDigits: 8});
 let entries = [];
-let selectedTime = null;
+let selection = null;
 let groupBefore = Infinity;
 let pending = null;
 let request = null;
@@ -35,7 +35,7 @@ const panels = periods.map(period => {
   });
   const canvas = document.createElement('canvas');
   canvas.tabIndex = 0;
-  canvas.setAttribute('aria-label', `${period.label} K 线，成交量和 MACD。按 Enter 标记末根 K 线`);
+  canvas.setAttribute('aria-label', `${period.label} K 线，成交量和 MACD。按 Enter 选中可见末根 K 线`);
   wrapper.append(title, navigation, canvas);
   $('charts').append(wrapper);
   const panel = {...period, canvas, older, newer, latest, before: Infinity, bars: [], visible: [], plotWidth: 0};
@@ -104,7 +104,7 @@ async function load() {
   if (pair !== activePair) {
     panels.forEach(panel => { panel.bars = []; panel.before = Infinity; });
     groupBefore = Infinity;
-    selectedTime = null;
+    selection = null;
     render();
   }
   $('status').textContent = '正在读取真实行情…';
@@ -122,6 +122,10 @@ async function load() {
     if (request !== current) return;
     panels.forEach((panel, index) => { panel.bars = results[index]; });
     activePair = pair;
+    if (selection) {
+      const panel = panels.find(panel => panel.minutes === selection.minutes);
+      selection = panel.bars.some(bar => bar.time === selection.time) ? selection : null;
+    }
     $('status').textContent = `行情读取于 ${stamp(Date.now() / 1000)}（北京时间） · 末根为进行中 · MACD 12/26/9`;
     render();
   } catch (error) {
@@ -155,6 +159,7 @@ function draw(panel) {
   const volumeMax = Math.max(1, ...bars.map(b => b.volume));
   const macdMax = Math.max(Number.EPSILON, ...bars.flatMap(b => [Math.abs(b.hist), Math.abs(b.dif), Math.abs(b.dea)]));
   const macdY = value => zero - value / macdMax * height * .085;
+  const selectedTime = selection?.time;
   const line = (x1, y1, x2, y2, color) => {
     ctx.strokeStyle = color;
     ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
@@ -184,7 +189,7 @@ function draw(panel) {
       line(x(i - 1), macdY(bars[i - 1].dif), x(i), macdY(bar.dif), '#eac471');
       line(x(i - 1), macdY(bars[i - 1].dea), x(i), macdY(bar.dea), '#85a6ff');
     }
-    if (selectedTime !== null && selectedTime >= bar.time && selectedTime < bar.time + panel.minutes * 60) line(x(i), top, x(i), height - 14, '#d7e7f088');
+    if (selectedTime >= bar.time && selectedTime < bar.time + panel.minutes * 60) line(x(i), top, x(i), height - 14, '#d7e7f088');
   });
   for (const entry of entries) {
     if (entry.pair !== activePair || entry.minutes !== panel.minutes) continue;
@@ -214,14 +219,27 @@ function save(next) {
 
 function selectBar(panel, bar) {
   if (!bar) return;
-  edit({id: crypto.randomUUID(), pair: activePair, minutes: panel.minutes, time: bar.time, price: bar.close, kind: kinds[0], note: ''}, bar);
+  selection = {minutes: panel.minutes, time: bar.time};
+  if (panel.minutes === 15) {
+    for (const target of panels.filter(item => item.minutes === 60 || item.minutes === 240)) {
+      const match = target.bars.find(item => item.time <= bar.time && bar.time < item.time + target.minutes * 60);
+      if (match) target.before = match.time;
+    }
+  }
+  renderCharts();
+}
+
+function markSelection(kind) {
+  if (!selection) return;
+  const panel = panels.find(item => item.minutes === selection.minutes);
+  const bar = panel.bars.find(item => item.time === selection.time);
+  if (!bar) return;
+  edit({id: crypto.randomUUID(), pair: activePair, minutes: panel.minutes, time: bar.time, price: bar.close, kind, note: ''}, bar);
 }
 
 function edit(entry, bar) {
   if (!entry) return;
   pending = entry;
-  selectedTime = entry.time;
-  panels.forEach(draw);
   $('context').textContent = `${entry.pair.replace('XBT', 'BTC')} · ${periods.find(p => p.minutes === entry.minutes).label} · ${stamp(entry.time)} 北京时间${bar ? ` · ${bar.live ? '进行中' : '已收盘'} · 收 ${price(bar.close)} · 量 ${price(bar.volume)} · DIF ${price(bar.dif)} · DEA ${price(bar.dea)}` : ''}`;
   const fields = $('form').elements;
   fields.kind.value = entry.kind;
@@ -243,6 +261,11 @@ function renderCharts() {
   $('older').disabled = end <= first;
   $('newer').disabled = end >= last;
   $('latest').disabled = panels.every(panel => panel.before === Infinity);
+  for (const id of ['mark-buy', 'mark-sell', 'mark-other']) $(id).disabled = !selection;
+  const period = periods.find(item => item.minutes === selection?.minutes);
+  $('selection').textContent = selection
+    ? `已选 ${period.label} K 线 · ${stamp(selection.time)}（北京时间）`
+    : '点选一根 K 线。点 15 分钟图会同步定位 1 小时和 4 小时图。';
 }
 
 function render() {
@@ -283,6 +306,9 @@ $('form').onsubmit = event => {
   } catch { $('form-error').textContent = '保存失败，浏览器存储不可用或空间不足。'; }
 };
 $('cancel').onclick = () => $('editor').close();
+$('mark-buy').onclick = () => markSelection('买入');
+$('mark-sell').onclick = () => markSelection('卖出');
+$('mark-other').onclick = () => markSelection('观望');
 $('pair').onchange = load;
 $('range').onchange = render;
 $('refresh').onclick = load;

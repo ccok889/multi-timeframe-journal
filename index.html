@@ -4,8 +4,8 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#10171e">
 <title>共振交易日志</title>
-<link rel="stylesheet" href="style.css?v=2">
-<script defer src="app.js?v=2"></script>
+<link rel="stylesheet" href="style.css?v=3">
+<script defer src="app.js?v=3"></script>
 <header><small>交易复盘 / KRAKEN 现货</small><h1>共振交易日志</h1></header>
 <main>
   <section class="toolbar" aria-label="行情设置">
@@ -15,9 +15,14 @@
     <p id="status" role="status"></p>
   </section>
   <div id="charts" class="grid"></div>
+  <section class="toolbar marker-controls" aria-label="标记选中的 K 线">
+    <button id="mark-buy" disabled>标记买入</button>
+    <button id="mark-sell" disabled>标记卖出</button>
+    <button id="mark-other" disabled>其他标记</button>
+    <p id="selection" role="status">点选一根 K 线。点 15 分钟图会同步定位 1 小时和 4 小时图。</p>
+  </section>
   <section class="journal">
     <h2>交易标记</h2>
-    <p>点任一周期的 K 线添加标记。四图会以该 K 线时间显示参考线。</p>
     <div class="toolbar"><button id="backup">导出备份</button><label class="button">导入备份<input type="file" id="restore" accept=".json,application/json" hidden></label></div>
     <p id="storage" role="status">标记保存在当前浏览器，可导出后在另一台设备导入。</p>
     <div id="notes"></div>
