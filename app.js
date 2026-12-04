@@ -32,7 +32,10 @@ const panels = periods.map(period => {
     if (x >= 0 && x < panel.plotWidth) selectBar(panel, panel.visible[Math.floor(x / panel.plotWidth * panel.visible.length)]);
   });
   canvas.addEventListener('keydown', event => {
-    if (event.key === 'Enter') selectBar(panel, panel.visible.at(-1));
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      if (!event.repeat) selectBar(panel, panel.visible.at(-1));
+    }
   });
   new ResizeObserver(() => draw(panel)).observe(canvas);
   return panel;
