@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#10171e">
+<title>共振交易日志</title>
+<link rel="stylesheet" href="style.css">
+<script defer src="app.js"></script>
+<header><small>交易复盘 / KRAKEN 现货</small><h1>共振交易日志</h1></header>
+<main>
+  <section class="toolbar" aria-label="行情设置">
+    <label>品种 <select id="pair"><option value="XBTUSD">BTC/USD</option><option>ETHUSD</option><option>SOLUSD</option></select></label>
+    <label>显示 <select id="range"><option>48</option><option selected>72</option><option>120</option><option>240</option></select> 根</label>
+    <button id="older">向前</button><button id="latest">回到最新</button><button id="refresh">刷新行情</button>
+    <p id="status" role="status"></p>
+  </section>
+  <div id="charts" class="grid"></div>
+  <section class="journal">
+    <h2>交易标记</h2>
+    <p>点任一周期的 K 线添加标记。四图会以该 K 线时间显示参考线。</p>
+    <div class="toolbar"><button id="backup">导出备份</button><label class="button">导入备份<input type="file" id="restore" accept=".json,application/json" hidden></label></div>
+    <p id="storage" role="status">标记保存在当前浏览器，可导出后在另一台设备导入。</p>
+    <div id="notes"></div>
+  </section>
+</main>
+<dialog id="editor">
+  <form id="form">
+    <h2>标记 K 线</h2><p id="context"></p>
+    <label>类型 <select name="kind"><option>买入</option><option>卖出</option><option>止损</option><option>止盈</option><option>观望</option></select></label>
+    <label>标记价格 <input name="price" type="number" min="0.00000001" step="any" required></label>
+    <label>共振依据或备注 <textarea name="note" rows="4" maxlength="2000" placeholder="记录各周期的结构、量能和 MACD 判断"></textarea></label>
+    <div class="toolbar"><button type="button" id="cancel">取消</button><button class="primary" type="submit">保存标记</button></div>
+    <p id="form-error" role="status"></p>
+  </form>
+</dialog>
+</html>
