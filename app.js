@@ -171,7 +171,8 @@ function dailyTargets(bar) {
 }
 
 function pageState(bars, before, size = Number($('range').value)) {
-  const first = Math.min(size, bars.length) - 1;
+  // Allow a partial window at the start instead of requiring a full page.
+  const first = bars.length ? 0 : -1;
   const last = bars.length - 1;
   const next = bars.findIndex(bar => bar.time > before);
   const end = next === -1 ? last : next - 1;
@@ -435,10 +436,12 @@ function edit(entry, bar) {
 
 function renderCharts() {
   for (const panel of panels) {
-    const {first, last, end} = pageState(chartHistory(panel), panel.before, panel.size);
+    const history = chartHistory(panel);
+    const {first, last, end} = pageState(history, panel.before, panel.size);
     panel.zoomIn.disabled = panel.size === zoomSizes[0];
     panel.zoomOut.disabled = panel.size === zoomSizes.at(-1);
-    panel.zoomLabel.textContent = `显示 ${panel.size} 根`;
+    const atStart = first >= 0 && end === first;
+    panel.zoomLabel.textContent = `显示 ${panel.size} 根${atStart ? ` · 已到最早 ${stamp(history[0].time)}` : ''}`;
     panel.older.disabled = end <= first;
     panel.newer.disabled = end >= last;
     panel.latest.disabled = end >= last;
