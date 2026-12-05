@@ -84,9 +84,9 @@ function addChartDrag(panel) {
     if (gesture || event.button !== 0 || !panel.visible.length) return;
     const offset = event.clientX - canvas.getBoundingClientRect().left - 4;
     const bars = chartHistory(panel);
-    const {end, last} = pageState(bars, panel.before, panel.size);
+    const {first, end, last} = pageState(bars, panel.before, panel.size, panel.minutes);
     const pixelsPerBar = panel.plotWidth / panel.visible.length;
-    gesture = {id: event.pointerId, x: event.clientX, y: event.clientY, end, last, bars, pixelsPerBar,
+    gesture = {id: event.pointerId, x: event.clientX, y: event.clientY, first, end, last, bars, pixelsPerBar,
       bar: offset >= 0 && offset < panel.plotWidth ? panel.visible[Math.floor(offset / pixelsPerBar)] : null, dragged: false};
     canvas.setPointerCapture(event.pointerId);
   });
@@ -101,7 +101,7 @@ function addChartDrag(panel) {
       chartNavigation++;
       canvas.classList.add('dragging');
     }
-    const end = Math.max(0, Math.min(gesture.last, gesture.end - Math.round(delta / gesture.pixelsPerBar)));
+    const end = Math.max(gesture.first, Math.min(gesture.last, gesture.end - Math.round(delta / gesture.pixelsPerBar)));
     const before = end === gesture.last ? Infinity : gesture.bars[end].time;
     if (before !== panel.before) {
       panel.before = before;
@@ -176,23 +176,22 @@ function dailyTargets(bar) {
   return null;
 }
 
-function pageState(bars, before, size = Number($('range').value)) {
-  // Allow a partial window at the start instead of requiring a full page.
-  const first = bars.length ? 0 : -1;
+function pageState(bars, before, size = Number($('range').value), minutes) {
   const last = bars.length - 1;
+  const first = minutes === 1440 ? Math.min(size, bars.length) - 1 : Math.min(0, last);
   const next = bars.findIndex(bar => bar.time > before);
-  const end = next === -1 ? last : next - 1;
+  const end = Math.max(first, next === -1 ? last : next - 1);
   return {first, last, end, size, step: Math.max(1, Math.floor(size / 2))};
 }
 
-function pageTarget(bars, before, direction, size) {
-  const {first, last, end, step} = pageState(bars, before, size);
+function pageTarget(bars, before, direction, size, minutes) {
+  const {first, last, end, step} = pageState(bars, before, size, minutes);
   const target = Math.max(first, Math.min(last, end + direction * step));
   return target === last ? Infinity : bars[target].time;
 }
 
 function movePanel(panel, direction) {
-  panel.before = pageTarget(chartHistory(panel), panel.before, direction, panel.size);
+  panel.before = pageTarget(chartHistory(panel), panel.before, direction, panel.size, panel.minutes);
   renderCharts();
 }
 
@@ -316,7 +315,7 @@ function draw(panel) {
   const ctx = canvas.getContext('2d');
   ctx.scale(scale, scale);
   const history = chartHistory(panel);
-  const {end, size} = pageState(history, panel.before, panel.size);
+  const {end, size} = pageState(history, panel.before, panel.size, panel.minutes);
   const bars = history.slice(Math.max(0, end + 1 - size), end + 1);
   panel.visible = bars;
   if (!bars.length || width < 70) return;
@@ -442,7 +441,7 @@ function edit(entry, bar) {
 function renderCharts() {
   for (const panel of panels) {
     const history = chartHistory(panel);
-    const {first, last, end} = pageState(history, panel.before, panel.size);
+    const {first, last, end} = pageState(history, panel.before, panel.size, panel.minutes);
     panel.zoomIn.disabled = panel.size === zoomSizes[0];
     panel.zoomOut.disabled = panel.size === zoomSizes.at(-1);
     const atStart = first >= 0 && end === first;
