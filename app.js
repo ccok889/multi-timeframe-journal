@@ -7,6 +7,7 @@ const zoomSizes = [16, 24, 36, 48, 72, 120, 240];
 const key = 'resonance-journal-v1';
 const date = new Intl.DateTimeFormat('zh-CN', {timeZone: 'Asia/Shanghai', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'});
 const stamp = seconds => date.format(seconds * 1000);
+const calendarDay = new Intl.DateTimeFormat('sv-SE', {timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit'});
 const price = n => n.toLocaleString('en-US', {maximumFractionDigits: 8});
 let entries = [];
 let selection = null;
@@ -238,7 +239,7 @@ async function load() {
   } finally { clearTimeout(timeout); }
 }
 
-async function loadArchive() {
+async function loadArchive(dailySelection = null) {
   const input = $('history-date');
   if (!input.reportValidity()) return;
   const day = input.value;
@@ -266,6 +267,10 @@ async function loadArchive() {
       return response.json();
     }));
     if (request !== current) return;
+    if (dailySelection && selection !== dailySelection) {
+      $('status').textContent = '已选择其他 K 线，取消这次历史定位。';
+      return;
+    }
     const start = Date.parse(`${day}T00:00:00+08:00`) / 1000;
     const end = start + 86399;
     const results = panels.map(panel => {
@@ -280,6 +285,7 @@ async function loadArchive() {
     archiveMode = true;
     $('status').textContent = `Kraken 历史档案 · 已定位 ${day}（北京时间） · MACD 12/26/9`;
     render();
+    if (dailySelection) selectBar(panels[0], panels[0].bars.find(bar => bar.time === dailySelection.time), false);
   } catch (error) {
     if (request === current) $('status').textContent = `历史行情读取失败${error.name === 'AbortError' ? '（请求超时）' : `（${error.message}）`}。`;
   } finally { clearTimeout(timeout); }
@@ -370,7 +376,7 @@ function save(next) {
   render();
 }
 
-function selectBar(panel, bar) {
+function selectBar(panel, bar, fetchHistory = true) {
   if (!bar) return;
   const targets = new Map([[panel.minutes, bar.time]]);
   const shifted = [];
@@ -388,6 +394,14 @@ function selectBar(panel, bar) {
   }
   selection = {minutes: panel.minutes, time: bar.time, targets, shifted, missing};
   renderCharts();
+  if (fetchHistory && missing.length) {
+    const input = $('history-date');
+    const day = calendarDay.format(bar.time * 1000);
+    if (day >= input.min && day <= input.max) {
+      input.value = day;
+      loadArchive(selection);
+    }
+  }
 }
 
 function markSelection(kind) {
@@ -488,7 +502,7 @@ $('shared-history').onchange = () => {
   $('latest').onclick();
 };
 $('refresh').onclick = load;
-$('load-history').onclick = loadArchive;
+$('load-history').onclick = () => loadArchive();
 $('latest').onclick = () => {
   groupBefore = Infinity;
   panels.forEach(panel => { panel.before = Infinity; });
