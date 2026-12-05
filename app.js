@@ -8,6 +8,7 @@ const key = 'resonance-journal-v1';
 const date = new Intl.DateTimeFormat('zh-CN', {timeZone: 'Asia/Shanghai', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'});
 const stamp = seconds => date.format(seconds * 1000);
 const calendarDay = seconds => new Date((seconds + 28800) * 1000).toISOString().slice(0, 10);
+const fullStamp = seconds => new Date((seconds + 28800) * 1000).toISOString().slice(0, 16).replace('T', ' ');
 const price = n => n.toLocaleString('en-US', {maximumFractionDigits: 8});
 let entries = [];
 let selection = null;
@@ -46,11 +47,14 @@ const panels = periods.map(period => {
   zoomLabel.className = 'zoom-count';
   navigation.append(zoomLabel);
   const canvas = document.createElement('canvas');
+  const candleTime = document.createElement('time');
+  candleTime.className = 'candle-time';
+  candleTime.hidden = true;
   canvas.tabIndex = 0;
   canvas.setAttribute('aria-label', `${period.label} K 线，成交量和 MACD。按 Enter 选中可见末根 K 线`);
-  wrapper.append(title, navigation, canvas);
+  wrapper.append(title, navigation, candleTime, canvas);
   $('charts').append(wrapper);
-  const panel = {...period, wrapper, canvas, older, newer, latest, expand, zoomLabel, size: candlesPerChart, before: Infinity, bars: [], visible: [], plotWidth: 0};
+  const panel = {...period, wrapper, canvas, candleTime, older, newer, latest, expand, zoomLabel, size: candlesPerChart, before: Infinity, bars: [], visible: [], plotWidth: 0};
   expand.onclick = () => setExpanded(expandedPanel === panel ? null : panel);
   expand.setAttribute('aria-label', `${period.label} 全屏`);
   expand.setAttribute('aria-pressed', 'false');
@@ -442,6 +446,12 @@ function renderCharts() {
     panel.older.disabled = end <= first;
     panel.newer.disabled = end >= last;
     panel.latest.disabled = end >= last;
+    const selectedTime = selection?.targets.get(panel.minutes);
+    panel.candleTime.hidden = selectedTime === undefined;
+    if (selectedTime !== undefined) {
+      panel.candleTime.dateTime = new Date(selectedTime * 1000).toISOString();
+      panel.candleTime.textContent = `开盘 ${fullStamp(selectedTime)}（北京时间）`;
+    }
     draw(panel);
   }
   const {first, last, end} = pageState(chartHistory(panels.at(-1)), groupBefore);
@@ -454,7 +464,7 @@ function renderCharts() {
     ? ' · 该日没有三个短周期共同覆盖的行情'
     : ` · 三图已定位至 ${stamp(selection.linkedTime)}`;
   $('selection').textContent = selection
-    ? `已选 ${period.label} K 线 · ${calendarDay(selection.time)} ${stamp(selection.time).split(' ').at(-1)}（北京时间）${linkStatus}`
+    ? `已选 ${period.label} K 线 · ${fullStamp(selection.time)}（北京时间）${linkStatus}`
     : '点日 K 联动其他三图。三个短周期都有对应行情时会一起跳转。';
 }
 

@@ -5,6 +5,8 @@
 .marker-controls{margin-top:10px;padding:10px;background:#151f28;border:1px solid var(--line);border-radius:12px}
 .marker-controls p{margin:0}
 .zoom-count{align-self:center;color:var(--muted);font-size:12px}
+.candle-time{padding:0 8px 6px;color:var(--accent);font-size:12px;font-variant-numeric:tabular-nums}
+.candle-time:not([hidden]){display:block}
 .panel canvas{cursor:grab;user-select:none;-webkit-user-select:none}
 .panel canvas.dragging{cursor:grabbing}
 .chart-expanded{overflow:hidden}
