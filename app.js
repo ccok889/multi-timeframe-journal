@@ -283,7 +283,12 @@ async function loadArchive(dailySelection = null) {
       if (!rows.some(row => row[0] >= start && row[0] <= end)) throw Error(`${panel.label}缺少该日行情`);
       return indicators(rows.map(([time, open, high, low, close, volume]) => [time, open, high, low, close, null, volume]));
     });
-    panels.forEach((panel, index) => { panel.bars = results[index]; panel.before = end; });
+    panels.forEach((panel, index) => {
+      // Linked history fills the intraday charts without replacing the daily viewport.
+      if (dailySelection && panel.minutes === 1440) return;
+      panel.bars = results[index];
+      panel.before = end;
+    });
     groupBefore = end;
     selection = null;
     activePair = pair;
