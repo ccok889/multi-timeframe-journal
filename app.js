@@ -76,9 +76,12 @@ function addChartDrag(panel) {
     const offset = event.clientX - canvas.getBoundingClientRect().left - 4;
     const bars = chartHistory(panel);
     const {first, end, last} = pageState(bars, panel.before, panel.size, panel.minutes);
-    const pixelsPerBar = panel.plotWidth / panel.visible.length;
+    const visibleBarWidth = panel.plotWidth / panel.visible.length;
+    // A linked view can show just one candle at the start of the archive.
+    // Keep drag sensitivity independent of the number of visible candles.
+    const pixelsPerBar = panel.plotWidth / panel.size;
     gesture = {id: event.pointerId, x: event.clientX, y: event.clientY, first, end, last, bars, pixelsPerBar,
-      bar: offset >= 0 && offset < panel.plotWidth ? panel.visible[Math.floor(offset / pixelsPerBar)] : null, dragged: false};
+      bar: offset >= 0 && offset < panel.plotWidth ? panel.visible[Math.floor(offset / visibleBarWidth)] : null, dragged: false};
     canvas.setPointerCapture(event.pointerId);
   });
   function move(event) {
