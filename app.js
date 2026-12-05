@@ -148,9 +148,6 @@ function setExpanded(panel) {
 }
 
 function chartHistory(panel) {
-  if (panel.minutes === 1440) {
-    return panel.bars.filter(bar => dailyTargets(bar).every(({match}) => match));
-  }
   if (!$('shared-history').checked || panels.some(item => !item.bars.length)) return panel.bars;
   const start = Math.max(...panels.map(item => item.bars[0].time));
   return panel.bars.filter(bar => bar.time + panel.minutes * 60 > start);
@@ -377,16 +374,19 @@ function selectBar(panel, bar) {
   if (!bar) return;
   const targets = new Map([[panel.minutes, bar.time]]);
   const shifted = [];
+  const missing = [];
   if (panel.minutes === 1440) {
     const matches = dailyTargets(bar);
-    if (matches.some(({match}) => !match)) return;
-    for (const {panel: target, match} of matches) {
-      target.before = match.time;
-      targets.set(target.minutes, match.time);
-      if (match.time > bar.time) shifted.push(`${target.label} ${stamp(match.time)}`);
+    missing.push(...matches.filter(({match}) => !match).map(({panel: target}) => target.label));
+    if (!missing.length) {
+      for (const {panel: target, match} of matches) {
+        target.before = match.time;
+        targets.set(target.minutes, match.time);
+        if (match.time > bar.time) shifted.push(`${target.label} ${stamp(match.time)}`);
+      }
     }
   }
-  selection = {minutes: panel.minutes, time: bar.time, targets, shifted};
+  selection = {minutes: panel.minutes, time: bar.time, targets, shifted, missing};
   renderCharts();
 }
 
@@ -428,9 +428,10 @@ function renderCharts() {
   for (const id of ['mark-buy', 'mark-sell', 'mark-other']) $(id).disabled = !selection;
   const period = periods.find(item => item.minutes === selection?.minutes);
   const shifted = selection?.shifted.join('、');
+  const missing = selection?.missing.join('、');
   $('selection').textContent = selection
-    ? `已选 ${period.label} K 线 · ${stamp(selection.time)}（北京时间）${shifted ? ` · ${shifted}为该时段首根可用 K 线` : ''}`
-    : '点日 K 联动其他三图。日 K 只显示三个短周期都有数据的日期。';
+    ? `已选 ${period.label} K 线 · ${stamp(selection.time)}（北京时间）${shifted ? ` · ${shifted}为该时段首根可用 K 线` : ''}${missing ? ` · 缺少 ${missing} 行情，短周期未跳转` : ''}`
+    : '点日 K 联动其他三图。三个短周期都有对应行情时会一起跳转。';
 }
 
 function render() {
