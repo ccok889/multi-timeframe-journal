@@ -7,7 +7,7 @@ const zoomSizes = [16, 24, 36, 48, 72, 120, 240];
 const key = 'resonance-journal-v1';
 const date = new Intl.DateTimeFormat('zh-CN', {timeZone: 'Asia/Shanghai', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'});
 const stamp = seconds => date.format(seconds * 1000);
-const calendarDay = new Intl.DateTimeFormat('sv-SE', {timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit'});
+const calendarDay = seconds => new Date((seconds + 28800) * 1000).toISOString().slice(0, 10);
 const price = n => n.toLocaleString('en-US', {maximumFractionDigits: 8});
 let entries = [];
 let selection = null;
@@ -163,11 +163,17 @@ function chartHistory(panel) {
 }
 
 function dailyTargets(bar) {
-  return panels.filter(panel => panel.minutes !== 1440).map(panel => {
-    const history = chartHistory(panel);
-    const match = history.find(item => item.time >= bar.time && item.time < bar.time + 86400);
-    return {panel, match};
-  });
+  const targets = panels.filter(panel => panel.minutes !== 1440)
+    .map(panel => ({panel, history: chartHistory(panel)}));
+  const candidates = targets.at(-1).history;
+  for (const candle of candidates) {
+    if (candle.time < bar.time) continue;
+    if (candle.time >= bar.time + 86400) break;
+    const matches = targets.map(({panel, history}) => ({panel, match: history.find(item =>
+      item.time <= candle.time && candle.time < item.time + panel.minutes * 60)}));
+    if (matches.every(({match}) => match)) return {matches, time: candle.time};
+  }
+  return null;
 }
 
 function pageState(bars, before, size = Number($('range').value)) {
@@ -389,26 +395,25 @@ function save(next) {
 function selectBar(panel, bar, fetchHistory = true) {
   if (!bar) return;
   const targets = new Map([[panel.minutes, bar.time]]);
-  const shifted = [];
-  const missing = [];
+  let linkedTime = null;
   if (panel.minutes === 1440) {
-    const matches = dailyTargets(bar);
-    missing.push(...matches.filter(({match}) => !match).map(({panel: target}) => target.label));
-    if (!missing.length) {
-      for (const {panel: target, match} of matches) {
+    const alignment = dailyTargets(bar);
+    if (alignment) {
+      linkedTime = alignment.time;
+      for (const {panel: target, match} of alignment.matches) {
         target.before = match.time;
         targets.set(target.minutes, match.time);
-        if (match.time > bar.time) shifted.push(`${target.label} ${stamp(match.time)}`);
       }
     }
   }
-  selection = {minutes: panel.minutes, time: bar.time, targets, shifted, missing};
+  selection = {minutes: panel.minutes, time: bar.time, targets, linkedTime};
   renderCharts();
-  if (fetchHistory && missing.length) {
+  if (fetchHistory && panel.minutes === 1440 && linkedTime === null) {
     const input = $('history-date');
-    const day = calendarDay.format(bar.time * 1000);
+    const day = calendarDay(bar.time);
     if (day >= input.min && day <= input.max) {
       input.value = day;
+      $('selection').textContent = `正在补载 ${day} 的短周期行情…`;
       loadArchive(selection);
     }
   }
@@ -453,10 +458,11 @@ function renderCharts() {
   $('latest').disabled = panels.every(panel => panel.before === Infinity);
   for (const id of ['mark-buy', 'mark-sell', 'mark-other']) $(id).disabled = !selection;
   const period = periods.find(item => item.minutes === selection?.minutes);
-  const shifted = selection?.shifted.join('、');
-  const missing = selection?.missing.join('、');
+  const linkStatus = period?.minutes !== 1440 ? '' : selection.linkedTime === null
+    ? ' · 该日没有三个短周期共同覆盖的行情'
+    : ` · 三图已定位至 ${stamp(selection.linkedTime)}`;
   $('selection').textContent = selection
-    ? `已选 ${period.label} K 线 · ${stamp(selection.time)}（北京时间）${shifted ? ` · ${shifted}为该时段首根可用 K 线` : ''}${missing ? ` · 缺少 ${missing} 行情，短周期未跳转` : ''}`
+    ? `已选 ${period.label} K 线 · ${stamp(selection.time)}（北京时间）${linkStatus}`
     : '点日 K 联动其他三图。三个短周期都有对应行情时会一起跳转。';
 }
 
