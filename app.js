@@ -16,6 +16,7 @@ let pending = null;
 let request = null;
 let activePair = '';
 let archiveMode = false;
+let chartNavigation = 0;
 let expandedPanel = null;
 try { entries = JSON.parse(localStorage.getItem(key) || '[]').filter(valid); }
 catch { $('storage').textContent = '无法读取本机标记。'; }
@@ -80,24 +81,25 @@ function addChartDrag(panel) {
   const {canvas} = panel;
   let gesture = null;
   canvas.addEventListener('pointerdown', event => {
-    if (gesture || !event.isPrimary || event.button !== 0 || !panel.visible.length) return;
+    if (gesture || event.button !== 0 || !panel.visible.length) return;
     const offset = event.clientX - canvas.getBoundingClientRect().left - 4;
-    if (offset < 0 || offset >= panel.plotWidth) return;
     const bars = chartHistory(panel);
     const {end, last} = pageState(bars, panel.before, panel.size);
     const pixelsPerBar = panel.plotWidth / panel.visible.length;
     gesture = {id: event.pointerId, x: event.clientX, y: event.clientY, end, last, bars, pixelsPerBar,
-      bar: panel.visible[Math.floor(offset / pixelsPerBar)], dragged: false};
+      bar: offset >= 0 && offset < panel.plotWidth ? panel.visible[Math.floor(offset / pixelsPerBar)] : null, dragged: false};
     canvas.setPointerCapture(event.pointerId);
   });
-  canvas.addEventListener('pointermove', event => {
+  function move(event) {
     if (gesture?.id !== event.pointerId) return;
     const delta = event.clientX - gesture.x;
     if (!gesture.dragged) {
       const vertical = Math.abs(event.clientY - gesture.y);
       if (vertical >= 8 && vertical > Math.abs(delta)) { gesture = null; return; }
-      if (Math.abs(delta) < 8) return;
+      if (Math.abs(delta) < 5) return;
       gesture.dragged = true;
+      chartNavigation++;
+      canvas.classList.add('dragging');
     }
     const end = Math.max(0, Math.min(gesture.last, gesture.end - Math.round(delta / gesture.pixelsPerBar)));
     const before = end === gesture.last ? Infinity : gesture.bars[end].time;
@@ -105,16 +107,22 @@ function addChartDrag(panel) {
       panel.before = before;
       renderCharts();
     }
-  });
+  }
+  canvas.addEventListener('pointermove', move);
   canvas.addEventListener('pointerup', event => {
+    move(event);
     if (gesture?.id !== event.pointerId) return;
     const {dragged, bar} = gesture;
     gesture = null;
+    canvas.classList.remove('dragging');
     if (!dragged) selectBar(panel, bar);
   });
   for (const type of ['pointercancel', 'lostpointercapture']) {
     canvas.addEventListener(type, event => {
-      if (gesture?.id === event.pointerId) gesture = null;
+      if (gesture?.id === event.pointerId) {
+        gesture = null;
+        canvas.classList.remove('dragging');
+      }
     });
   }
 }
@@ -240,6 +248,7 @@ async function load() {
 }
 
 async function loadArchive(dailySelection = null) {
+  const navigationAtStart = chartNavigation;
   const input = $('history-date');
   if (!input.reportValidity()) return;
   const day = input.value;
@@ -267,8 +276,8 @@ async function loadArchive(dailySelection = null) {
       return response.json();
     }));
     if (request !== current) return;
-    if (dailySelection && selection !== dailySelection) {
-      $('status').textContent = '已选择其他 K 线，取消这次历史定位。';
+    if (dailySelection && (selection !== dailySelection || chartNavigation !== navigationAtStart)) {
+      $('status').textContent = '已手动查看其他位置，取消这次历史定位。';
       return;
     }
     const start = Date.parse(`${day}T00:00:00+08:00`) / 1000;
