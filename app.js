@@ -148,9 +148,20 @@ function setExpanded(panel) {
 }
 
 function chartHistory(panel) {
+  if (panel.minutes === 1440) {
+    return panel.bars.filter(bar => dailyTargets(bar).every(({match}) => match));
+  }
   if (!$('shared-history').checked || panels.some(item => !item.bars.length)) return panel.bars;
   const start = Math.max(...panels.map(item => item.bars[0].time));
   return panel.bars.filter(bar => bar.time + panel.minutes * 60 > start);
+}
+
+function dailyTargets(bar) {
+  return panels.filter(panel => panel.minutes !== 1440).map(panel => {
+    const history = chartHistory(panel);
+    const match = history.find(item => item.time >= bar.time && item.time < bar.time + 86400);
+    return {panel, match};
+  });
 }
 
 function pageState(bars, before, size = Number($('range').value)) {
@@ -364,22 +375,18 @@ function save(next) {
 
 function selectBar(panel, bar) {
   if (!bar) return;
-  const unavailable = [];
   const targets = new Map([[panel.minutes, bar.time]]);
   const shifted = [];
-  for (const target of panels) {
-    if (target === panel) continue;
-    const history = chartHistory(target);
-    const match = history.find(item => item.time + target.minutes * 60 > bar.time && item.time < bar.time + panel.minutes * 60);
-    if (match) {
+  if (panel.minutes === 1440) {
+    const matches = dailyTargets(bar);
+    if (matches.some(({match}) => !match)) return;
+    for (const {panel: target, match} of matches) {
       target.before = match.time;
       targets.set(target.minutes, match.time);
       if (match.time > bar.time) shifted.push(`${target.label} ${stamp(match.time)}`);
-    } else {
-      unavailable.push(history.length ? `${target.label}（最早 ${stamp(history[0].time)}）` : target.label);
     }
   }
-  selection = {minutes: panel.minutes, time: bar.time, unavailable, targets, shifted};
+  selection = {minutes: panel.minutes, time: bar.time, targets, shifted};
   renderCharts();
 }
 
@@ -420,11 +427,10 @@ function renderCharts() {
   $('latest').disabled = panels.every(panel => panel.before === Infinity);
   for (const id of ['mark-buy', 'mark-sell', 'mark-other']) $(id).disabled = !selection;
   const period = periods.find(item => item.minutes === selection?.minutes);
-  const missing = selection?.unavailable.join('、');
   const shifted = selection?.shifted.join('、');
   $('selection').textContent = selection
-    ? `已选 ${period.label} K 线 · ${stamp(selection.time)}（北京时间）${shifted ? ` · ${shifted}为该时段首根可用 K 线` : ''}${missing ? ` · 所选时段缺少 ${missing} 行情` : ''}`
-    : '点选任一周期的 K 线，其他三个周期会同步定位。';
+    ? `已选 ${period.label} K 线 · ${stamp(selection.time)}（北京时间）${shifted ? ` · ${shifted}为该时段首根可用 K 线` : ''}`
+    : '点日 K 联动其他三图。日 K 只显示三个短周期都有数据的日期。';
 }
 
 function render() {
