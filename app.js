@@ -3,7 +3,7 @@ const $ = id => document.getElementById(id);
 const periods = [{minutes: 1440, label: '1 日'}, {minutes: 240, label: '4 小时'}, {minutes: 60, label: '1 小时'}, {minutes: 15, label: '15 分钟'}];
 const pairs = ['XBTUSD', 'ETHUSD', 'SOLUSD'];
 const kinds = ['买入', '卖出', '止损', '止盈', '观望'];
-const zoomSizes = [16, 24, 36, 48, 72, 120, 240];
+const candlesPerChart = 240;
 const key = 'resonance-journal-v1';
 const date = new Intl.DateTimeFormat('zh-CN', {timeZone: 'Asia/Shanghai', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'});
 const stamp = seconds => date.format(seconds * 1000);
@@ -38,30 +38,21 @@ const panels = periods.map(period => {
     navigation.append(button);
     return button;
   });
-  const zoom = document.createElement('div');
-  zoom.className = 'chart-navigation';
-  const [zoomIn, zoomOut, expand] = ['放大', '缩小', '全屏'].map(label => {
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.textContent = label;
-    zoom.append(button);
-    return button;
-  });
+  const expand = document.createElement('button');
+  expand.type = 'button';
+  expand.textContent = '全屏';
+  navigation.append(expand);
   const zoomLabel = document.createElement('span');
   zoomLabel.className = 'zoom-count';
-  zoom.append(zoomLabel);
+  navigation.append(zoomLabel);
   const canvas = document.createElement('canvas');
   canvas.tabIndex = 0;
   canvas.setAttribute('aria-label', `${period.label} K 线，成交量和 MACD。按 Enter 选中可见末根 K 线`);
-  wrapper.append(title, navigation, zoom, canvas);
+  wrapper.append(title, navigation, canvas);
   $('charts').append(wrapper);
-  const panel = {...period, wrapper, canvas, older, newer, latest, zoomIn, zoomOut, expand, zoomLabel, size: Number($('range').value), before: Infinity, bars: [], visible: [], plotWidth: 0};
-  zoomIn.onclick = () => zoomPanel(panel, -1);
-  zoomOut.onclick = () => zoomPanel(panel, 1);
+  const panel = {...period, wrapper, canvas, older, newer, latest, expand, zoomLabel, size: candlesPerChart, before: Infinity, bars: [], visible: [], plotWidth: 0};
   expand.onclick = () => setExpanded(expandedPanel === panel ? null : panel);
-  for (const [button, label] of [[zoomIn, '放大'], [zoomOut, '缩小'], [expand, '全屏']]) {
-    button.setAttribute('aria-label', `${period.label} ${label}`);
-  }
+  expand.setAttribute('aria-label', `${period.label} 全屏`);
   expand.setAttribute('aria-pressed', 'false');
   older.onclick = () => movePanel(panel, -1);
   newer.onclick = () => movePanel(panel, 1);
@@ -127,13 +118,6 @@ function addChartDrag(panel) {
   }
 }
 
-function zoomPanel(panel, direction) {
-  const index = zoomSizes.indexOf(panel.size) + direction;
-  if (zoomSizes[index] === undefined) return;
-  panel.size = zoomSizes[index];
-  renderCharts();
-}
-
 function setExpanded(panel) {
   const previous = expandedPanel;
   if (previous) {
@@ -176,7 +160,7 @@ function dailyTargets(bar) {
   return null;
 }
 
-function pageState(bars, before, size = Number($('range').value), minutes) {
+function pageState(bars, before, size = candlesPerChart, minutes) {
   const last = bars.length - 1;
   const first = minutes === 1440 ? Math.min(size, bars.length) - 1 : Math.min(0, last);
   const next = bars.findIndex(bar => bar.time > before);
@@ -445,8 +429,6 @@ function renderCharts() {
   for (const panel of panels) {
     const history = chartHistory(panel);
     const {first, last, end} = pageState(history, panel.before, panel.size, panel.minutes);
-    panel.zoomIn.disabled = panel.size === zoomSizes[0];
-    panel.zoomOut.disabled = panel.size === zoomSizes.at(-1);
     const atStart = first >= 0 && end === first;
     panel.zoomLabel.textContent = `显示 ${panel.size} 根${atStart ? ` · 已到最早 ${stamp(history[0].time)}` : ''}`;
     panel.older.disabled = end <= first;
@@ -510,10 +492,6 @@ $('mark-buy').onclick = () => markSelection('买入');
 $('mark-sell').onclick = () => markSelection('卖出');
 $('mark-other').onclick = () => markSelection('观望');
 $('pair').onchange = () => archiveMode ? loadArchive() : load();
-$('range').onchange = () => {
-  panels.forEach(panel => { panel.size = Number($('range').value); });
-  renderCharts();
-};
 document.addEventListener('keydown', event => {
   if (event.key === 'Escape' && expandedPanel) setExpanded(null);
 });
