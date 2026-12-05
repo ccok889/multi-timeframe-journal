@@ -261,7 +261,10 @@ async function loadArchive(dailySelection = null) {
   const pair = $('pair').value;
   const month = Number(day.slice(5, 7));
   const months = [];
-  for (let index = Math.max(1, month - 3); index <= Math.min(9, month + 1); index++) {
+  // An explicit history request loads the whole review range so the daily chart can scroll through it.
+  const firstMonth = dailySelection ? Math.max(1, month - 3) : 1;
+  const lastMonth = dailySelection ? Math.min(9, month + 1) : 9;
+  for (let index = firstMonth; index <= lastMonth; index++) {
     months.push(`2026-${String(index).padStart(2, '0')}`);
   }
   request?.abort();
@@ -461,7 +464,7 @@ function renderCharts() {
     ? ' · 该日没有三个短周期共同覆盖的行情'
     : ` · 三图已定位至 ${stamp(selection.linkedTime)}`;
   $('selection').textContent = selection
-    ? `已选 ${period.label} K 线 · ${stamp(selection.time)}（北京时间）${linkStatus}`
+    ? `已选 ${period.label} K 线 · ${calendarDay(selection.time)} ${stamp(selection.time).split(' ').at(-1)}（北京时间）${linkStatus}`
     : '点日 K 联动其他三图。三个短周期都有对应行情时会一起跳转。';
 }
 
